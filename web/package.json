@@ -1,0 +1,25 @@
+{
+  "name": "sistema-solare-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-assets": "python3 scripts/prepare-assets.py",
+    "predev": "python3 scripts/prepare-assets.py --if-missing",
+    "dev": "vite",
+    "prebuild": "python3 scripts/prepare-assets.py --if-missing",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/three": "^0.174.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vitest": "^3.0.9"
+  }
+}

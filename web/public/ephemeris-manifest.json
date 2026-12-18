@@ -1,0 +1,458 @@
+{
+  "bodies/Arrokoth.bin": {
+    "fileSize": 10400,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 54,
+    "segmentDays": 2048.0,
+    "wide": true
+  },
+  "bodies/Ceres.bin": {
+    "fileSize": 247424,
+    "jdStart": 2415020.5,
+    "order": 6,
+    "segmentCount": 1718,
+    "segmentDays": 64.0,
+    "wide": true
+  },
+  "bodies/Churyumov-Gerasimenko.bin": {
+    "fileSize": 1649312,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 6872,
+    "segmentDays": 16.0,
+    "wide": true
+  },
+  "bodies/Encke.bin": {
+    "fileSize": 2309024,
+    "jdStart": 2415020.5,
+    "order": 14,
+    "segmentCount": 6872,
+    "segmentDays": 16.0,
+    "wide": true
+  },
+  "bodies/Eris.bin": {
+    "fileSize": 10400,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 54,
+    "segmentDays": 2048.0,
+    "wide": true
+  },
+  "bodies/Eros.bin": {
+    "fileSize": 412352,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 1718,
+    "segmentDays": 64.0,
+    "wide": true
+  },
+  "bodies/Gaspra.bin": {
+    "fileSize": 329888,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 1718,
+    "segmentDays": 64.0,
+    "wide": true
+  },
+  "bodies/Gonggong.bin": {
+    "fileSize": 10400,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 54,
+    "segmentDays": 2048.0,
+    "wide": true
+  },
+  "bodies/Hale-Bopp.bin": {
+    "fileSize": 577280,
+    "jdStart": 2415020.5,
+    "order": 14,
+    "segmentCount": 1718,
+    "segmentDays": 64.0,
+    "wide": true
+  },
+  "bodies/Halley.bin": {
+    "fileSize": 2638880,
+    "jdStart": 2415020.5,
+    "order": 16,
+    "segmentCount": 6872,
+    "segmentDays": 16.0,
+    "wide": true
+  },
+  "bodies/Hartley 2.bin": {
+    "fileSize": 989600,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 3436,
+    "segmentDays": 32.0,
+    "wide": true
+  },
+  "bodies/Haumea.bin": {
+    "fileSize": 10400,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 54,
+    "segmentDays": 2048.0,
+    "wide": true
+  },
+  "bodies/Ida.bin": {
+    "fileSize": 247424,
+    "jdStart": 2415020.5,
+    "order": 6,
+    "segmentCount": 1718,
+    "segmentDays": 64.0,
+    "wide": true
+  },
+  "bodies/Makemake.bin": {
+    "fileSize": 10400,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 54,
+    "segmentDays": 2048.0,
+    "wide": true
+  },
+  "bodies/Orcus.bin": {
+    "fileSize": 12992,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 54,
+    "segmentDays": 2048.0,
+    "wide": true
+  },
+  "bodies/Pallas.bin": {
+    "fileSize": 329888,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 1718,
+    "segmentDays": 64.0,
+    "wide": true
+  },
+  "bodies/Quaoar.bin": {
+    "fileSize": 10400,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 54,
+    "segmentDays": 2048.0,
+    "wide": true
+  },
+  "bodies/Sedna.bin": {
+    "fileSize": 7808,
+    "jdStart": 2415020.5,
+    "order": 6,
+    "segmentCount": 54,
+    "segmentDays": 2048.0,
+    "wide": true
+  },
+  "bodies/Tempel 1.bin": {
+    "fileSize": 1154528,
+    "jdStart": 2415020.5,
+    "order": 14,
+    "segmentCount": 3436,
+    "segmentDays": 32.0,
+    "wide": true
+  },
+  "bodies/Vesta.bin": {
+    "fileSize": 329888,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 1718,
+    "segmentDays": 64.0,
+    "wide": true
+  },
+  "moons/Adrastea.bin": {
+    "fileSize": 26450096,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 183681,
+    "segmentDays": 0.59652,
+    "wide": false
+  },
+  "moons/Amalthea.bin": {
+    "fileSize": 26392832,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 219940,
+    "segmentDays": 0.498179,
+    "wide": false
+  },
+  "moons/Ariel.bin": {
+    "fileSize": 7303496,
+    "jdStart": 2415020.5,
+    "order": 14,
+    "segmentCount": 43473,
+    "segmentDays": 2.5204,
+    "wide": false
+  },
+  "moons/Atlas.bin": {
+    "fileSize": 8738384,
+    "jdStart": 2433282.5,
+    "order": 12,
+    "segmentCount": 60683,
+    "segmentDays": 0.6019,
+    "wide": false
+  },
+  "moons/Callisto.bin": {
+    "fileSize": 3781472,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 26260,
+    "segmentDays": 4.1726,
+    "wide": false
+  },
+  "moons/Charon.bin": {
+    "fileSize": 1029392,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 8578,
+    "segmentDays": 12.7744,
+    "wide": false
+  },
+  "moons/Deimos.bin": {
+    "fileSize": 8331680,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 86788,
+    "segmentDays": 1.2625,
+    "wide": false
+  },
+  "moons/Despina.bin": {
+    "fileSize": 27502304,
+    "jdStart": 2415020.5,
+    "order": 14,
+    "segmentCount": 163704,
+    "segmentDays": 0.669312,
+    "wide": false
+  },
+  "moons/Dione.bin": {
+    "fileSize": 5764928,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 40034,
+    "segmentDays": 2.7369,
+    "wide": false
+  },
+  "moons/Enceladus.bin": {
+    "fileSize": 11515136,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 79966,
+    "segmentDays": 1.3702,
+    "wide": false
+  },
+  "moons/Epimetheus.bin": {
+    "fileSize": 8837672,
+    "jdStart": 2433282.5,
+    "order": 14,
+    "segmentCount": 52605,
+    "segmentDays": 0.694333,
+    "wide": false
+  },
+  "moons/Europa.bin": {
+    "fileSize": 7458992,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 62158,
+    "segmentDays": 1.76275,
+    "wide": false
+  },
+  "moons/Galatea.bin": {
+    "fileSize": 21466904,
+    "jdStart": 2415020.5,
+    "order": 14,
+    "segmentCount": 127779,
+    "segmentDays": 0.85749,
+    "wide": false
+  },
+  "moons/Ganymede.bin": {
+    "fileSize": 5880032,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 61250,
+    "segmentDays": 1.7889,
+    "wide": false
+  },
+  "moons/Hyperion.bin": {
+    "fileSize": 2471912,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 20599,
+    "segmentDays": 5.31915,
+    "wide": false
+  },
+  "moons/Iapetus.bin": {
+    "fileSize": 2121536,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 22099,
+    "segmentDays": 4.9581875,
+    "wide": false
+  },
+  "moons/Io.bin": {
+    "fileSize": 8951072,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 62160,
+    "segmentDays": 1.7627,
+    "wide": false
+  },
+  "moons/Janus.bin": {
+    "fileSize": 7571552,
+    "jdStart": 2433282.5,
+    "order": 12,
+    "segmentCount": 52580,
+    "segmentDays": 0.69466,
+    "wide": false
+  },
+  "moons/Larissa.bin": {
+    "fileSize": 23705432,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 197545,
+    "segmentDays": 0.554654,
+    "wide": false
+  },
+  "moons/Metis.bin": {
+    "fileSize": 26762432,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 185850,
+    "segmentDays": 0.589558,
+    "wide": false
+  },
+  "moons/Mimas.bin": {
+    "fileSize": 22323104,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 232532,
+    "segmentDays": 0.4712,
+    "wide": false
+  },
+  "moons/Miranda.bin": {
+    "fileSize": 9302072,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 77517,
+    "segmentDays": 1.4135,
+    "wide": false
+  },
+  "moons/Nereid.bin": {
+    "fileSize": 1869344,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 19472,
+    "segmentDays": 5.62703125,
+    "wide": false
+  },
+  "moons/Oberon.bin": {
+    "fileSize": 2343920,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 16277,
+    "segmentDays": 6.7316,
+    "wide": false
+  },
+  "moons/Pan.bin": {
+    "fileSize": 3811352,
+    "jdStart": 2433282.5,
+    "order": 10,
+    "segmentCount": 31761,
+    "segmentDays": 1.15,
+    "wide": false
+  },
+  "moons/Pandora.bin": {
+    "fileSize": 8364560,
+    "jdStart": 2433282.5,
+    "order": 12,
+    "segmentCount": 58087,
+    "segmentDays": 0.628804,
+    "wide": false
+  },
+  "moons/Phobos.bin": {
+    "fileSize": 24753632,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 171900,
+    "segmentDays": 0.6374,
+    "wide": false
+  },
+  "moons/Prometheus.bin": {
+    "fileSize": 7150352,
+    "jdStart": 2433282.5,
+    "order": 10,
+    "segmentCount": 59586,
+    "segmentDays": 0.612986,
+    "wide": false
+  },
+  "moons/Proteus.bin": {
+    "fileSize": 9372416,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 97629,
+    "segmentDays": 1.1223,
+    "wide": false
+  },
+  "moons/Puck.bin": {
+    "fileSize": 8044544,
+    "jdStart": 2415021.5,
+    "order": 14,
+    "segmentCount": 47884,
+    "segmentDays": 1.523666,
+    "wide": false
+  },
+  "moons/Rhea.bin": {
+    "fileSize": 4074872,
+    "jdStart": 2415020.5,
+    "order": 14,
+    "segmentCount": 24255,
+    "segmentDays": 4.5175,
+    "wide": false
+  },
+  "moons/Tethys.bin": {
+    "fileSize": 8357936,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 58041,
+    "segmentDays": 1.8878,
+    "wide": false
+  },
+  "moons/Thebe.bin": {
+    "fileSize": 23392112,
+    "jdStart": 2415020.5,
+    "order": 12,
+    "segmentCount": 162445,
+    "segmentDays": 0.6745,
+    "wide": false
+  },
+  "moons/Titan.bin": {
+    "fileSize": 2638784,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 27487,
+    "segmentDays": 3.98635,
+    "wide": false
+  },
+  "moons/Titania.bin": {
+    "fileSize": 3020672,
+    "jdStart": 2415020.5,
+    "order": 10,
+    "segmentCount": 25172,
+    "segmentDays": 4.35295,
+    "wide": false
+  },
+  "moons/Triton.bin": {
+    "fileSize": 1789856,
+    "jdStart": 2415020.5,
+    "order": 8,
+    "segmentCount": 18644,
+    "segmentDays": 5.877,
+    "wide": false
+  },
+  "moons/Umbriel.bin": {
+    "fileSize": 4441952,
+    "jdStart": 2415020.5,
+    "order": 14,
+    "segmentCount": 26440,
+    "segmentDays": 4.1442,
+    "wide": false
+  }
+}

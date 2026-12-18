@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Solar System — NASA DE440 (WebGL2)</title>
+  </head>
+  <body>
+    <canvas id="gl-canvas"></canvas>
+    <canvas id="overlay-canvas"></canvas>
+
+    <div id="hud-root">
+      <!-- Top-left: body telemetry panel -->
+      <aside id="info-panel" class="panel">
+        <nav id="breadcrumb" class="breadcrumb" aria-label="Hierarchy"></nav>
+        <h1 id="body-title">Sun</h1>
+        <div class="divider"></div>
+        <dl id="body-stats" class="stats-grid"></dl>
+      </aside>
+
+      <!-- Top-right: clock, FPS, time controls, distance -->
+      <aside id="status-panel" class="panel status-panel">
+        <div class="status-row status-top">
+          <span id="fps-readout" class="accent mono">60 FPS</span>
+          <span id="vram-readout" class="dim mono"></span>
+        </div>
+        <button id="utc-button" class="utc-btn mono" title="Set UTC Date & Time (T)">----</button>
+        <div class="time-controls">
+          <button id="btn-slower" class="icon-btn" title="Slow down (Ctrl)">−</button>
+          <button id="btn-pause" class="icon-btn" title="Pause / Resume">⏸</button>
+          <button id="btn-reset-time" class="icon-btn" title="Reset 1× (Space)">1×</button>
+          <button id="btn-faster" class="icon-btn" title="Speed up (Shift)">+</button>
+        </div>
+        <div id="time-readout" class="dim mono">TIME 1×</div>
+        <div id="dist-readout" class="dim mono">DIST —</div>
+      </aside>
+
+      <!-- Bottom toolbar -->
+      <footer id="toolbar" class="toolbar">
+        <div class="toolbar-buttons">
+          <button id="btn-bodies" class="tool-btn" title="Find / Bodies (F)">Bodies</button>
+          <button id="btn-orbits" class="tool-btn active" title="Cycle orbits (O)">Orbits: Planets</button>
+          <button id="btn-stars" class="tool-btn active" title="Toggle star names (L)">Stars</button>
+          <button id="btn-constellations" class="tool-btn active" title="Toggle constellations (C)">Constellations</button>
+          <button id="btn-date" class="tool-btn" title="Set UTC date (T)">Date</button>
+        </div>
+        <div class="controls-hint">
+          CLICK fly to · ARROWS navigate · DRAG orbit · WHEEL zoom · SHIFT/CTRL time · SPACE reset · O orbits · L stars · C constellations · T date · F find
+        </div>
+      </footer>
+
+      <!-- Body finder & hierarchical list drawer -->
+      <section id="finder-panel" class="panel finder-panel hidden" aria-label="Find celestial body">
+        <div class="finder-header">
+          <input id="finder-input" type="text" autocomplete="off" spellcheck="false" placeholder="Find body (e.g. Saturn, Europa, Halley)..." />
+          <button id="finder-close" class="icon-btn" aria-label="Close">✕</button>
+        </div>
+        <div id="finder-hint" class="finder-hint"></div>
+        <div id="finder-list" class="finder-list"></div>
+      </section>
+
+      <!-- UTC Time Picker modal -->
+      <div id="time-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+        <div class="panel picker-dialog">
+          <div class="picker-head">
+            <h2 id="picker-title">SET UTC DATE AND TIME</h2>
+            <button id="picker-close" class="icon-btn" aria-label="Close">✕</button>
+          </div>
+          <p class="picker-sub">Range: 1900–2200 UTC (JPL DE440 ephemeris)</p>
+          <div class="divider"></div>
+          <div class="picker-fields" id="picker-fields"></div>
+          <div class="picker-actions">
+            <button id="picker-now" class="tool-btn">Now</button>
+            <div class="picker-actions-right">
+              <button id="picker-cancel" class="tool-btn">Cancel</button>
+              <button id="picker-apply" class="tool-btn primary">Apply (Enter)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Loading indicator -->
+      <div id="loading-banner" class="loading-banner">Loading JPL DE440 ephemeris…</div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

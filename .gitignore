@@ -1,3 +1,7 @@
 /build
 /tools/ring_profile/
 /tools/star_catalog/
+/web/node_modules/
+/web/dist/
+/web/public/textures-4k/
+
