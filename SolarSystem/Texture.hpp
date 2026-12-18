@@ -20,7 +20,14 @@ class Texture {
 public:
     GLuint ID = 0;
     glm::vec3 tint{0.9f, 0.9f, 0.9f};
+    size_t vramBytes = 0;
     static inline int sizeLimit = 1 << 30;   // --max-texture, for a GPU whose driver never reports running out
+    // Resident texture memory across all Texture instances (including sky ~171 MB,
+    // Sun ~11 MB and rings ~1.5 MB). 768 MB leaves ~585 MB for lazy body maps:
+    // enough for Earth (3 x 8K = 512 MB) + Moon (43 MB) together, while evicting
+    // older bodies in LRU order as the user tours the solar system.
+    static inline size_t totalVramBytes = 0;
+    static constexpr size_t vramBudget = size_t(768) * 1024 * 1024;
 
     // srgb = false for data maps (Earth's cloud opacity), which must be filtered and
     // mipmapped as stored: averaged in linear light, a grey opacity map swells into halos.
@@ -107,12 +114,17 @@ public:
             ++halvings;
         }
 
+        // RGBA8 plus mipmap chain (~4/3x), tracked at the actual uploaded size.
+        vramBytes = static_cast<size_t>(image.getSize().x) * image.getSize().y * 4 * 4 / 3;
+        totalVramBytes += vramBytes;
+
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
     ~Texture() {
         if (ID != 0) {
             glDeleteTextures(1, &ID);
+            totalVramBytes -= vramBytes;
         }
     }
 
@@ -121,15 +133,22 @@ public:
     Texture(const Texture&)            = delete;
     Texture& operator=(const Texture&) = delete;
 
-    Texture(Texture&& other) noexcept : ID(other.ID) {
+    Texture(Texture&& other) noexcept : ID(other.ID), tint(other.tint), vramBytes(other.vramBytes) {
         other.ID = 0;
+        other.vramBytes = 0;
     }
 
     Texture& operator=(Texture&& other) noexcept {
         if (this != &other) {
-            if (ID != 0) glDeleteTextures(1, &ID);
+            if (ID != 0) {
+                glDeleteTextures(1, &ID);
+                totalVramBytes -= vramBytes;
+            }
             ID = other.ID;
+            tint = other.tint;
+            vramBytes = other.vramBytes;
             other.ID = 0;
+            other.vramBytes = 0;
         }
         return *this;
     }
@@ -165,5 +184,21 @@ public:
     void bind(unsigned int unit = 0) const {
         glActiveTexture(GL_TEXTURE0 + unit);
         glBindTexture(GL_TEXTURE_2D, ID);
+    }
+
+    // Shared 1x1 neutral texture bound when a distant body's map is not resident.
+    static GLuint fallbackId() {
+        static const GLuint id = [] {
+            GLuint t = 0;
+            glGenTextures(1, &t);
+            glBindTexture(GL_TEXTURE_2D, t);
+            const GLubyte px[4] = {204, 204, 204, 255};
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            return t;
+        }();
+        return id;
     }
 };

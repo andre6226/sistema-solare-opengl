@@ -5,6 +5,8 @@
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <vector>
 #include <string>
 #include "AstronomicalData.hpp"
@@ -25,8 +27,36 @@ enum class BodyType : int {
 
 class CelestialBody {
 private:
+    struct LazyTexture {
+        std::string path;
+        bool srgb = true;
+        bool failed = false;
+        std::unique_ptr<Texture> map;
+
+        LazyTexture(std::string p = {}, bool isSrgb = true) : path(std::move(p)), srgb(isSrgb) {}
+
+        bool resident() const { return map != nullptr; }
+
+        // Loads from disk once; a missing file is not retried every frame.
+        bool ensure() {
+            if (map || failed || path.empty()) return false;
+            auto loaded = std::make_unique<Texture>(path, srgb);
+            if (loaded->ID == 0) {
+                failed = true;
+                return false;
+            }
+            map = std::move(loaded);
+            return true;
+        }
+
+        void evict() { map.reset(); }
+    };
+
     std::string name;
-    Texture* texture;
+    LazyTexture texture;
+    glm::vec3 tint{0.99f, 0.99f, 0.97f};   // orbit & beacon colour, independent of residency
+    uint64_t lastUsedFrame = 0;
+    bool permanent = false;                // Sun, sky, rings: never evicted
     Geometry* geometry;
     float orbitRadius;
     float orbitalSpeed;
@@ -42,8 +72,8 @@ private:
     glm::dvec3 ephemerisOffset{0.0};   // from the parent, world axes, km
     bool hasPole = false;
     bool airless = false;            // shaded as regolith (Lommel-Seeliger), not Lambert
-    Texture* clouds = nullptr;       // Earth's cloud cover, drawn over its surface
-    Texture* night = nullptr;        // Earth's city lights, on the dark side
+    LazyTexture clouds{{}, false};   // Earth's cloud cover, drawn over its surface
+    LazyTexture night{{}, true};     // Earth's city lights, on the dark side
     glm::vec3 atmosphere{0.0f};      // limb haze colour x strength, 0 = no air
     float limbSoftness = 0.0f;       // air above the radius that dims sunlight, over the radius
     // Rings: where the texture starts and below which the ring is dust, as fractions of the
@@ -91,16 +121,43 @@ private:
     }
 
 public:
-    CelestialBody(std::string bodyName, Texture* bodyTexture, Geometry* bodyGeometry,
-                   float radius, float orbitSpeed, float spinSpeed, float tilt, float size)
-        : name(std::move(bodyName)), texture(bodyTexture), geometry(bodyGeometry),
+    CelestialBody(std::string bodyName, std::string texPath, Geometry* bodyGeometry,
+                   float radius, float orbitSpeed, float spinSpeed, float tilt, float size,
+                   bool srgb = true)
+        : name(std::move(bodyName)), texture{std::move(texPath), srgb}, geometry(bodyGeometry),
           orbitRadius(radius), orbitalSpeed(orbitSpeed), rotationSpeed(spinSpeed),
           axialTilt(tilt), scale(size), parent(nullptr) {}
+
+    CelestialBody(const CelestialBody&)            = delete;
+    CelestialBody& operator=(const CelestialBody&) = delete;
 
     const std::string& getName() const { return name; }
     float getOrbitRadius() const { return orbitRadius; }
     float getScale() const { return scale; }
-    Texture* getTexture() const { return texture; }
+    Texture* getTexture() const { return texture.map.get(); }
+    const glm::vec3& getTint() const { return tint; }
+    void setTint(const glm::vec3& color) { tint = color; }
+
+    bool hasResidentTextures() const { return texture.resident() || clouds.resident() || night.resident(); }
+    bool isPermanent() const { return permanent; }
+    void setPermanent(bool value) { permanent = value; }
+    uint64_t getLastUsedFrame() const { return lastUsedFrame; }
+    void markUsed(uint64_t frame) { lastUsedFrame = frame; }
+
+    bool ensureSurfaceTexture() {
+        if (!texture.ensure()) return false;
+        tint = texture.map->tint;
+        return true;
+    }
+    bool ensureCloudsTexture() { return clouds.ensure(); }
+    bool ensureNightTexture()  { return night.ensure(); }
+
+    void evictTextures() {
+        if (permanent) return;
+        texture.evict();
+        clouds.evict();
+        night.evict();
+    }
 
     CelestialBody* getParent() const { return parent; }
     const std::vector<CelestialBody*>& getSatellites() const { return satellites; }
@@ -188,8 +245,8 @@ public:
     }
     // Triaxial radii along the mesh axes, km; `scale` becomes the largest.
     void setAirless(bool value) { airless = value; }
-    void setClouds(Texture* map) { clouds = map; }
-    void setNight(Texture* map) { night = map; }
+    void setClouds(std::string path) { clouds.path = std::move(path); clouds.failed = false; }
+    void setNight(std::string path) { night.path = std::move(path); night.failed = false; }
     void setAtmosphere(const glm::vec3& haze) { atmosphere = haze; }
     void setLimbSoftness(float fraction) { limbSoftness = fraction; }
     void setRingProfile(float inner, float dustBelow) { ringInner = inner; ringDustBelow = dustBelow; }
@@ -262,28 +319,31 @@ public:
         float ringRadius = 0.0f;
         if (type == BodyType::Planet) {
             for (const CelestialBody* sat : satellites) {
-                if (sat->type != BodyType::Ring || sat->texture == nullptr) continue;
+                if (sat->type != BodyType::Ring || !sat->texture.map) continue;
                 const glm::vec3 ringNormal = sat->exactOrientation[1];
                 glUniform3fv(locs.ringCenter, 1, &worldPosition[0]);
                 glUniform3fv(locs.ringNormal, 1, &ringNormal[0]);
                 ringRadius = sat->scale;
                 glUniform1f(locs.ringInner, sat->ringInner);
-                sat->texture->bind(1);
+                sat->texture.map->bind(1);
             }
         }
         glUniform1f(locs.ringOuterRadius, ringRadius);
 
-        glUniform1f(locs.hasClouds, clouds != nullptr ? 1.0f : 0.0f);
-        if (clouds != nullptr) clouds->bind(2);
-        glUniform1f(locs.hasNight, night != nullptr ? 1.0f : 0.0f);
-        if (night != nullptr) night->bind(3);
+        glUniform1f(locs.hasClouds, clouds.map ? 1.0f : 0.0f);
+        if (clouds.map) clouds.map->bind(2);
+        glUniform1f(locs.hasNight, night.map ? 1.0f : 0.0f);
+        if (night.map) night.map->bind(3);
         const glm::vec3 pole = glm::normalize(exactOrientation[1]);   // mesh +Y = north
         glUniform3fv(locs.bodyPole, 1, &pole[0]);
         const glm::vec3 haze = (type == BodyType::Planet) ? atmosphere : glm::vec3(0.0f);
         glUniform3fv(locs.atmoColor, 1, &haze[0]);
 
-        if (texture != nullptr) {
-            texture->bind(0);
+        if (texture.map) {
+            texture.map->bind(0);
+        } else {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, Texture::fallbackId());
         }
 
         beginFaceCulling();

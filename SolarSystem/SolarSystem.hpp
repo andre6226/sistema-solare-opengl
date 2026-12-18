@@ -3,6 +3,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 #include <memory>
 #include <iostream>
@@ -25,22 +26,22 @@ class SolarSystem {
 private:
     double simTimeSeconds = 0.0;
     // DECLARATION ORDER IS SIGNIFICANT: members are destroyed in reverse order,
-    // so the geometries and the textures must come BEFORE the bodies pointing at
-    // them, otherwise the Texture*/Geometry* held by each CelestialBody would
-    // already be dangling while the bodies are being destroyed.
+    // so the geometries must come BEFORE the bodies pointing at them, otherwise
+    // the Geometry* held by each CelestialBody would already be dangling while
+    // the bodies are being destroyed. Textures are owned lazily by each body.
     Sphere sphereGeometry;
     Quad ringGeometry;
     // One mesh per irregular body: unlike the shared sphere, each measured shape
     // is unique. Declared before `bodies` so it outlives the nodes pointing at it.
     std::vector<std::unique_ptr<ShapeModel>> shapeModels;
     Astro::ScaleConverter converter;
-    std::vector<std::unique_ptr<Texture>> textures;
 
     std::vector<std::unique_ptr<CelestialBody>> bodies;
     std::unique_ptr<CelestialBody> skySphere;
 
     CelestialBody* sun;
     CelestialBody* currentTarget;
+    uint64_t frameCounter = 0;
 
     // Non-owning list of the alpha-blended bodies, gathered once after the tree
     // is built and re-sorted per frame for the transparent pass.
@@ -66,14 +67,16 @@ private:
     std::vector<BodyLink> links;
 
     // A ring texture laid from innerKm to outerKm about the planet; dust (forward
-    // scattering) inside dustBelowKm.
+    // scattering) inside dustBelowKm. Ring maps are tiny (~1.5 MB total), kept resident.
     void addRings(CelestialBody* planet, const std::string& name, const std::string& texture,
                   float innerKm, float outerKm, float dustBelowKm) {
-        auto rings = std::make_unique<CelestialBody>(name, loadTexture(texture), &ringGeometry,
+        auto rings = std::make_unique<CelestialBody>(name, texture, &ringGeometry,
                                                      0.0f, 0.0f, 0.0f, 0.0f, outerKm);
         rings->setType(BodyType::Ring);
         rings->setRingProfile(innerKm / outerKm, dustBelowKm / outerKm);
         rings->setNavigable(false);
+        rings->setPermanent(true);
+        rings->ensureSurfaceTexture();
         planet->addSatellite(rings.get());
         bodies.push_back(std::move(rings));
     }
@@ -276,7 +279,44 @@ public:
     double getJulianDate() const { return Astro::unixToJulianDate(simTimeSeconds); }
     double getJulianCenturies() const { return Astro::unixToJulianCenturies(simTimeSeconds); }
 
+    // Lazy texture streaming thresholds (angular radius = scale / distance):
+    // load once the disc reaches ~2 px radius at 1080p, keep until half that size
+    // so bodies hovering on the boundary never thrash between load and eviction.
+    static constexpr float textureLoadRadius = 0.001f;
+    static constexpr float textureKeepRadius = 0.0005f;
+
+    struct TextureStreamEntry {
+        bool permanent;
+        bool resident;
+        bool active;
+        uint64_t lastUsedFrame;
+    };
+
+    // Pure LRU victim selection: picks the least-recently-used evictable body,
+    // or -1 if within budget or every resident body is permanent / currently active.
+    static int pickEvictionVictim(const std::vector<TextureStreamEntry>& entries,
+                                  size_t totalBytes, size_t budgetBytes) {
+        if (totalBytes <= budgetBytes) return -1;
+        int victim = -1;
+        for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
+            const TextureStreamEntry& e = entries[i];
+            if (e.permanent || !e.resident || e.active) continue;
+            if (victim < 0 || e.lastUsedFrame < entries[victim].lastUsedFrame) victim = i;
+        }
+        return victim;
+    }
+
+    static bool isBodyActiveForStreaming(float angularRadius, bool isTarget) {
+        return isTarget || angularRadius > textureKeepRadius;
+    }
+
+    static bool shouldLoadBodyTexture(float angularRadius, bool isTarget) {
+        return isTarget || angularRadius > textureLoadRadius;
+    }
+
     void draw(const UniformLocations& locs, const glm::vec3& cameraPosition) {
+        updateTextureStreaming(cameraPosition);
+
         // Keep the light anchored to the Sun in target-centered render space.
         if (sun) {
             const glm::vec3 sunPos = sun->getWorldPosition();
@@ -445,8 +485,7 @@ public:
             const float screenDiscRadius = angularRadius * static_cast<float>(height) * 1.2f;
             const float dotRadius = ((b == sun) ? 7.0f : (2.0f + 3.8f * prominence)) * (0.4f + 0.6f * phaseFactor);
             m.radius     = (pointFade > 0.01f) ? dotRadius : std::max(4.0f, screenDiscRadius);
-            m.color      = (b == sun) ? glm::vec3(1.0f, 0.92f, 0.65f)
-                                      : (b->getTexture() ? b->getTexture()->tint : glm::vec3(0.9f));
+            m.color      = (b == sun) ? glm::vec3(1.0f, 0.92f, 0.65f) : b->getTint();
             out.push_back(std::move(m));
         }
 
@@ -652,11 +691,89 @@ private:
         }
     }
 
-    Texture* loadTexture(const std::string& path, bool srgb = true) {
-        auto texture = std::make_unique<Texture>(path, srgb);
-        Texture* raw = texture.get();
-        textures.push_back(std::move(texture));
-        return raw;
+    // Representative orbit/beacon tints sampled from the bundled maps, so distant
+    // bodies keep their colours before their textures are loaded and after eviction.
+    static glm::vec3 defaultTint(const std::string& name) {
+        static const std::pair<const char*, glm::vec3> table[] = {
+            {"Venus",                 {1.00f, 0.87f, 0.67f}},
+            {"Earth",                 {0.90f, 0.94f, 1.00f}},
+            {"Mars",                  {1.00f, 0.64f, 0.53f}},
+            {"Jupiter",               {1.00f, 0.94f, 0.87f}},
+            {"Saturn",                {1.00f, 0.95f, 0.85f}},
+            {"Uranus",                {0.81f, 0.98f, 1.00f}},
+            {"Neptune",               {0.49f, 0.60f, 1.00f}},
+            {"Pluto",                 {1.00f, 0.97f, 0.91f}},
+            {"Io",                    {1.00f, 0.94f, 0.80f}},
+            {"Europa",                {1.00f, 0.98f, 0.92f}},
+            {"Amalthea",              {1.00f, 0.70f, 0.60f}},
+            {"Metis",                 {1.00f, 0.92f, 0.84f}},
+            {"Thebe",                 {1.00f, 0.90f, 0.83f}},
+            {"Adrastea",              {1.00f, 0.94f, 0.88f}},
+            {"Hyperion",              {1.00f, 0.89f, 0.79f}},
+            {"Titania",               {1.00f, 0.89f, 0.83f}},
+            {"Makemake",              {1.00f, 0.79f, 0.73f}},
+            {"Quaoar",                {1.00f, 0.80f, 0.70f}},
+            {"Gonggong",              {1.00f, 0.75f, 0.65f}},
+            {"Sedna",                 {1.00f, 0.67f, 0.56f}},
+            {"Arrokoth",              {1.00f, 0.73f, 0.63f}},
+            {"Eris",                  {0.95f, 0.97f, 1.00f}},
+            {"Halley",                {1.00f, 0.94f, 0.89f}},
+            {"Encke",                 {1.00f, 0.94f, 0.89f}},
+            {"Tempel 1",              {1.00f, 0.94f, 0.89f}},
+            {"Churyumov-Gerasimenko", {1.00f, 0.94f, 0.89f}},
+            {"Hartley 2",             {1.00f, 0.94f, 0.89f}},
+            {"Hale-Bopp",             {1.00f, 0.94f, 0.89f}},
+        };
+        for (const auto& [bodyName, color] : table) {
+            if (name == bodyName) return color;
+        }
+        return glm::vec3(0.99f, 0.99f, 0.97f);
+    }
+
+    float bodyAngularRadius(const CelestialBody* b, const glm::vec3& cameraPosition) const {
+        const float dist = glm::length(b->getWorldPosition() - cameraPosition);
+        return (dist > 0.0f) ? (b->getScale() / dist) : 1.0f;
+    }
+
+    void evictTexturesToBudget(const glm::vec3& cameraPosition) {
+        while (Texture::totalVramBytes > Texture::vramBudget) {
+            std::vector<TextureStreamEntry> entries;
+            entries.reserve(bodies.size());
+            for (const auto& b : bodies) {
+                const bool active = isBodyActiveForStreaming(bodyAngularRadius(b.get(), cameraPosition),
+                                                             b.get() == currentTarget);
+                entries.push_back({b->isPermanent(), b->hasResidentTextures(), active, b->getLastUsedFrame()});
+            }
+            const int victim = pickEvictionVictim(entries, Texture::totalVramBytes, Texture::vramBudget);
+            if (victim < 0) break;   // every resident map is permanent or visible right now
+            bodies[victim]->evictTextures();
+        }
+    }
+
+    // Loads maps on demand when a body approaches (or is targeted) and evicts
+    // least-recently-used maps after each upload so VRAM stays bounded.
+    void updateTextureStreaming(const glm::vec3& cameraPosition) {
+        ++frameCounter;
+
+        for (auto& b : bodies) {
+            const float ang = bodyAngularRadius(b.get(), cameraPosition);
+            if (isBodyActiveForStreaming(ang, b.get() == currentTarget)) {
+                b->markUsed(frameCounter);
+            }
+        }
+
+        for (auto& b : bodies) {
+            const float ang = bodyAngularRadius(b.get(), cameraPosition);
+            if (!shouldLoadBodyTexture(ang, b.get() == currentTarget)) continue;
+            // Evict after each single map upload so multi-map bodies (Earth 3x8K)
+            // never stack all three maps above budget at once.
+            if (b->ensureSurfaceTexture()) evictTexturesToBudget(cameraPosition);
+            if (b->ensureCloudsTexture())  evictTexturesToBudget(cameraPosition);
+            if (b->ensureNightTexture())   evictTexturesToBudget(cameraPosition);
+            b->markUsed(frameCounter);
+        }
+
+        evictTexturesToBudget(cameraPosition);
     }
 
     Geometry* loadShape(const std::string& path, float textureLongitudeOffsetDegrees = 180.0f) {
@@ -681,13 +798,13 @@ private:
         const float rotationSpeed = converter.getRotationSpeed(data);
         const float axialTilt     = converter.getAxialTilt(data);
 
-        Texture* texture = loadTexture(std::string("resources/") + data.name + ".jpg");
-
-        auto body = std::make_unique<CelestialBody>(data.name, texture,
+        auto body = std::make_unique<CelestialBody>(data.name,
+                                                    std::string("resources/") + data.name + ".jpg",
                                                     geometry ? geometry : &sphereGeometry,
                                                     orbitRadius, orbitalSpeed, rotationSpeed,
                                                     axialTilt, scale);
         CelestialBody* raw = body.get();
+        raw->setTint(defaultTint(data.name));
 
         if (parent != nullptr) {
             parent->addSatellite(raw);
@@ -710,11 +827,15 @@ private:
         sun = createBody(Astro::Sun, nullptr);
         sun->setType(BodyType::Sun);
         sun->setTiltChildren(false); // planetary orbits lie in the ecliptic, not the Sun's equator
+        sun->setPermanent(true);
+        sun->ensureSurfaceTexture();
 
         // --- BACKGROUND STAR SPHERE ---
-        skySphere = std::make_unique<CelestialBody>("Stars", loadTexture("resources/Stars.jpg"),
+        skySphere = std::make_unique<CelestialBody>("Stars", "resources/Stars.jpg",
                                                     &sphereGeometry, 0.0f, 0.0f, 0.0f, 0.0f, 2.5e10f);
         skySphere->setType(BodyType::Sky);
+        skySphere->setPermanent(true);
+        skySphere->ensureSurfaceTexture();
 
         // --- INNER PLANETS AND ASTEROID ---
         createBody(Astro::Mercury, sun);
@@ -723,8 +844,8 @@ private:
 
         CelestialBody* earth = createBody(Astro::Earth, sun);
         earth->setTiltChildren(false); // the Moon follows the ecliptic, not Earth's equator
-        earth->setClouds(loadTexture("resources/EarthClouds.jpg", false));
-        earth->setNight(loadTexture("resources/EarthNight.jpg"));
+        earth->setClouds("resources/EarthClouds.jpg");
+        earth->setNight("resources/EarthNight.jpg");
         earth->setAtmosphere(glm::vec3(0.30f, 0.55f, 1.0f) * 0.45f);
         // Shadow edges: sunlight grazing the limb fades out over this much air, as a
         // fraction of the radius. Earth: 0 to 150 km, whose mean 75 km is Danjon's 1/85

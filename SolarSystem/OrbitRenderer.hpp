@@ -200,11 +200,7 @@ public:
                 vertexBuffer.push_back(vRender);
             }
 
-            glm::vec3 tint(0.7f, 0.7f, 0.8f);
-            if (body->getTexture() != nullptr) {
-                tint = body->getTexture()->tint;
-            }
-            batches.push_back({startIdx, NUM_SEGMENTS, glm::vec4(tint, 0.22f * fade)});
+            batches.push_back({startIdx, NUM_SEGMENTS, glm::vec4(body->getTint(), 0.22f * fade)});
         }
 
         if (!vertexBuffer.empty()) {

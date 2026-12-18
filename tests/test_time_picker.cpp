@@ -388,6 +388,65 @@ int main() {
     }
     std::cout << "[PASS] Flight path to a clicked body\n";
 
+    // Lazy texture streaming policy: hysteresis, LRU ordering, permanent/active protection,
+    // and bounded VRAM across a full tour of the solar system.
+    {
+        // Hysteresis: load above loadRadius, keep between keepRadius and loadRadius,
+        // evictable below keepRadius; focused target is always loaded and kept.
+        assert(SolarSystem::shouldLoadBodyTexture(SolarSystem::textureLoadRadius * 1.1f, false));
+        assert(!SolarSystem::shouldLoadBodyTexture(SolarSystem::textureKeepRadius * 1.5f, false));
+        assert(SolarSystem::isBodyActiveForStreaming(SolarSystem::textureKeepRadius * 1.5f, false));
+        assert(!SolarSystem::isBodyActiveForStreaming(SolarSystem::textureKeepRadius * 0.5f, false));
+        assert(SolarSystem::shouldLoadBodyTexture(0.0f, true));
+        assert(SolarSystem::isBodyActiveForStreaming(0.0f, true));
+
+        // Under budget: never evict.
+        using Entry = SolarSystem::TextureStreamEntry;
+        std::vector<Entry> entries = {
+            {true,  true, false, 1},   // permanent (Sun/rings)
+            {false, true, false, 5},   // older idle body
+            {false, true, false, 9},   // newer idle body
+            {false, true, true,  2},   // active/visible body with old frame
+            {false, false, false, 0},  // not resident
+        };
+        assert(SolarSystem::pickEvictionVictim(entries, 500, 768) == -1);
+
+        // Over budget: picks oldest non-permanent, resident, inactive body (index 1).
+        assert(SolarSystem::pickEvictionVictim(entries, 900, 768) == 1);
+        entries[1].resident = false;
+        assert(SolarSystem::pickEvictionVictim(entries, 850, 768) == 2);
+        entries[2].resident = false;
+
+        // Only permanent and active bodies remain: stops cleanly instead of looping forever.
+        assert(SolarSystem::pickEvictionVictim(entries, 800, 768) == -1);
+
+        // Full-system tour simulation: visiting 20 bodies of 100 MB each under a 500 MB budget
+        // keeps resident memory bounded instead of growing to 2000 MB.
+        constexpr size_t budget = 500;
+        constexpr size_t mapSize = 100;
+        std::vector<Entry> tour(20, {false, false, false, 0});
+        tour[0] = {true, true, false, 0};   // permanent base (100 MB)
+        size_t vram = mapSize;
+        for (size_t step = 1; step < tour.size(); ++step) {
+            for (size_t i = 0; i < tour.size(); ++i) tour[i].active = (i == step);
+            if (!tour[step].resident) {
+                tour[step].resident = true;
+                vram += mapSize;
+            }
+            tour[step].lastUsedFrame = step;
+            while (vram > budget) {
+                const int v = SolarSystem::pickEvictionVictim(tour, vram, budget);
+                assert(v >= 0);
+                tour[v].resident = false;
+                vram -= mapSize;
+            }
+            assert(vram <= budget);
+            assert(tour[0].resident);      // permanent never evicted
+            assert(tour[step].resident);   // active target never evicted
+        }
+    }
+    std::cout << "[PASS] Lazy texture streaming & LRU eviction policy\n";
+
     std::cout << "\n>>> ALL TIME PICKER UNIT TESTS PASSED SUCCESSFULLY! <<<\n";
     return 0;
 }
