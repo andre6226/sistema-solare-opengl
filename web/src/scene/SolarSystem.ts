@@ -180,6 +180,10 @@ interface CometTailPair {
 }
 
 export class SolarSystem {
+  // Separate scene for the sky (stars, constellation lines, Milky Way) rendered
+  // before `scene`, because Three.js draws all transparent objects after opaque
+  // ones within a single scene — which would otherwise paint stars over planets.
+  readonly skyScene = new THREE.Scene();
   readonly scene = new THREE.Scene();
   readonly texMgr: TextureManager;
   readonly orbitRenderer = new OrbitRenderer();
@@ -265,13 +269,13 @@ export class SolarSystem {
       if (!sf?.mesh) return;
       sf.mesh.renderOrder = 0;
       sys.starField = sf;
-      sys.scene.add(sf.mesh);
+      sys.skyScene.add(sf.mesh);
     });
     void SkyLabels.load(`${sys.resourceBase}/sky_labels.txt`).then((sl) => {
       sys.skyLabels = sl;
       if (sl.linesMesh) {
         sl.linesMesh.renderOrder = 1;
-        sys.scene.add(sl.linesMesh);
+        sys.skyScene.add(sl.linesMesh);
       }
     });
     void AsteroidBelt.load(`${sys.resourceBase}/asteroid_belt.bin`).then((ab) => {
@@ -1030,7 +1034,7 @@ export class SolarSystem {
     this.skySphere.permanent = true;
     this.skySphere.navigable = false;
     this.skySphere.texture.requestLoad(this.texMgr);
-    this.scene.add(this.skySphere.mesh);
+    this.skyScene.add(this.skySphere.mesh);
 
     // --- INNER PLANETS AND ASTEROID ---
     this.createBody(Bodies.Mercury, this.sun);

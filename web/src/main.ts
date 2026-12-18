@@ -375,10 +375,12 @@ async function boot(): Promise<void> {
 
     solarSystem.prepareFrame(viewMatrix, projectionMatrix, cameraPos, dpr);
 
-    // 1. Render entire solar system in linear light into MSAA HalfFloat render target.
+    // 1. Render sky first (stars + constellations + Milky Way), then solar system
+    //    in linear light into MSAA HalfFloat render target.
     renderer.setRenderTarget(renderTarget);
     renderer.setClearColor(clearColor, 1);
     renderer.clear(true, true, false);
+    renderer.render(solarSystem.skyScene, dummyCamera);
     renderer.render(solarSystem.scene, dummyCamera);
 
     // 2. Blit linear -> sRGB to the canvas.
