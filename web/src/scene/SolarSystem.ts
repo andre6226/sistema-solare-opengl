@@ -222,7 +222,12 @@ export class SolarSystem {
   private readonly _identityMat3 = new THREE.Matrix3();
   private readonly _glowMat = new THREE.Matrix4();
 
-  private constructor(renderer: THREE.WebGLRenderer, resourceBase = '/resources') {
+  private static defaultBaseUrl(): string {
+    const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
+    return base.endsWith('/') ? base : `${base}/`;
+  }
+
+  private constructor(renderer: THREE.WebGLRenderer, resourceBase = `${SolarSystem.defaultBaseUrl()}resources`) {
     this.resourceBase = resourceBase.replace(/\/$/, '');
     this.texMgr = new TextureManager(renderer);
     this.simTimeSeconds = clamp(Date.now() / 1000, FIRST_UNIX_SECONDS, LAST_UNIX_SECONDS);
@@ -240,20 +245,21 @@ export class SolarSystem {
   static async create(
     renderer: THREE.WebGLRenderer,
     initialUnixSeconds?: number,
-    resourceBase = '/resources',
+    resourceBase = `${SolarSystem.defaultBaseUrl()}resources`,
   ): Promise<SolarSystem> {
     const sys = new SolarSystem(renderer, resourceBase);
     if (initialUnixSeconds !== undefined) {
       sys.simTimeSeconds = clamp(initialUnixSeconds, FIRST_UNIX_SECONDS, LAST_UNIX_SECONDS);
     }
 
+    const baseUrl = SolarSystem.defaultBaseUrl();
     const jd0 = unixToJulianDateTdb(sys.simTimeSeconds);
     const [eph, manifestRes] = await Promise.all([
       Ephemeris.load(new HttpRangeSource(`${sys.resourceBase}/de440_1900_2200.bin`), jd0).catch((err) => {
         console.warn('[ephemeris] failed to load DE440, falling back to Kepler:', err);
         return null;
       }),
-      fetch('/ephemeris-manifest.json')
+      fetch(`${baseUrl}ephemeris-manifest.json`)
         .then((r) => (r.ok ? (r.json() as Promise<Record<string, MoonTableHeader>>) : {}))
         .catch(() => ({} as Record<string, MoonTableHeader>)),
     ]);

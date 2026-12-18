@@ -1,0 +1,72 @@
+name: Deploy WebGL2 app to GitHub Pages
+
+on:
+  push:
+    branches: ['web-threejs']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare 4K textures and ephemeris manifest
+        run: |
+          pip install --quiet pillow
+          python3 web/scripts/prepare-assets.py
+
+      - name: Install, test and build web client
+        working-directory: web
+        env:
+          VITE_BASE_PATH: "/${{ github.event.repository.name }}/"
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Bundle 4K resources into dist
+        run: |
+          mkdir -p web/dist/resources
+          cp -r resources/. web/dist/resources/
+          rm -f web/dist/resources/font.ttf
+          # Overwrite 8K originals with 4K maps and drop the redundant public/textures-4k copy.
+          cp -f web/public/textures-4k/* web/dist/resources/
+          rm -rf web/dist/textures-4k
+          # Tell GitHub Pages not to run Jekyll over static assets.
+          touch web/dist/.nojekyll
+          du -sh web/dist
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

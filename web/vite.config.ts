@@ -63,13 +63,20 @@ function serveFileWithRange(filePath: string, req: IncomingMessage, res: ServerR
   fs.createReadStream(filePath).pipe(res);
 }
 
+const basePath = (process.env.VITE_BASE_PATH || '/').replace(/\/?$/, '/');
+
 function resourcesMiddleware(req: IncomingMessage, res: ServerResponse, next: () => void): void {
-  const rawUrl = req.url ?? '';
-  if (!rawUrl.startsWith('/resources/')) {
+  const rawUrl = (req.url ?? '').split('?')[0];
+  let rel: string | null = null;
+  if (rawUrl.startsWith('/resources/')) {
+    rel = decodeURIComponent(rawUrl.slice('/resources/'.length));
+  } else if (basePath !== '/' && rawUrl.startsWith(`${basePath}resources/`)) {
+    rel = decodeURIComponent(rawUrl.slice(`${basePath}resources/`.length));
+  }
+  if (rel === null) {
     next();
     return;
   }
-  const rel = decodeURIComponent(rawUrl.slice('/resources/'.length).split('?')[0]);
   if (rel.includes('..') || path.isAbsolute(rel)) {
     res.statusCode = 403;
     res.end('Forbidden');
@@ -107,6 +114,7 @@ function solarResourcesPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: basePath,
   plugins: [solarResourcesPlugin()],
   server: {
     port: 5173,
