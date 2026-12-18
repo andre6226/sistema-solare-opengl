@@ -42,6 +42,7 @@ private:
     CelestialBody* sun;
     CelestialBody* currentTarget;
     uint64_t frameCounter = 0;
+    bool ephemerisApplied = false;
 
     // Non-owning list of the alpha-blended bodies, gathered once after the tree
     // is built and re-sorted per frame for the transparent pass.
@@ -263,7 +264,10 @@ public:
 
     double getSimUnixSeconds() const { return simTimeSeconds; }
     void setSimUnixSeconds(double s) {
-        simTimeSeconds = std::clamp(s, firstUnixSeconds, lastUnixSeconds);
+        const double clamped = std::clamp(s, firstUnixSeconds, lastUnixSeconds);
+        if (ephemerisApplied && clamped == simTimeSeconds) return;
+        simTimeSeconds = clamped;
+        ephemerisApplied = true;
         const double T = Astro::unixToJulianCenturies(simTimeSeconds);
         syncRotationsToEpoch(T);
         applyEphemeris();
@@ -318,10 +322,11 @@ public:
         updateTextureStreaming(cameraPosition);
 
         // Keep the light anchored to the Sun in target-centered render space.
+        const glm::vec3 sunPos = sun ? sun->getWorldPosition() : glm::vec3(0.0f);
+        const float sunRadius = sun ? sun->getScale() : 0.0f;
         if (sun) {
-            const glm::vec3 sunPos = sun->getWorldPosition();
             glUniform3fv(locs.lightPos, 1, &sunPos[0]);
-            glUniform1f(locs.sunRadius, sun->getScale());
+            glUniform1f(locs.sunRadius, sunRadius);
         }
 
         // Background star sphere first, at infinity, without writing depth so
@@ -336,7 +341,7 @@ public:
         }
 
         // Opaque 3D meshes.
-        if (sun) sun->drawOpaque(locs);
+        if (sun) sun->drawOpaque(locs, cameraPosition, sunPos, sunRadius, currentTarget);
 
         // True-scale solar corona around the Sun's 3D photosphere.
         drawSunGlow(locs, cameraPosition);
@@ -626,6 +631,9 @@ private:
         const double jdTdb = Astro::unixToJulianDateTdb(simTimeSeconds);
         const double T = (jdTdb - Astro::J2000_EPOCH_JD) / Astro::DAYS_PER_JULIAN_CENTURY;
         const glm::dmat3 toWorld = Astro::icrfToWorld();
+        const Ephemeris::State sunBary = ephemeris.evaluate(Ephemeris::Sun, jdTdb);
+        double totalSolarSystemMu = 0.0;
+        for (int i = 0; i < 10; ++i) totalSolarSystemMu += ephemeris.gravitationalParameter(i);
 
         for (const BodyLink& link : links) {
             if (link.deItem == Ephemeris::MoonGeocentric) {
@@ -645,19 +653,24 @@ private:
                 link.body->setEphemerisOffset(toWorld * fromSun, Orbits::rotated(b, toWorld));
             } else if (link.deItem >= 0) {
                 const auto item = static_cast<Ephemeris::Item>(link.deItem);
-                const Ephemeris::State p = (item == Ephemeris::EarthMoonBarycentre)
-                    ? ephemeris.earthForShadows(jdTdb) : ephemeris.heliocentric(item, jdTdb);
                 if (item >= Ephemeris::Saturn) {
                     // The Sun swings round the barycentre under Jupiter's pull, so heliocentric
                     // ellipses of the slow outer planets wobble; draw them about the barycentre.
                     const Ephemeris::State bary = ephemeris.evaluate(item, jdTdb);
-                    double mu = 0.0;
-                    for (int i = 0; i < 10; ++i) mu += ephemeris.gravitationalParameter(i);
+                    const glm::dvec3 helioPos = bary.position - sunBary.position;
                     Astro::KeplerianBasis b = Astro::osculatingBasis(toWorld * bary.position,
-                                                                     toWorld * bary.velocity / Astro::SECONDS_PER_DAY, mu);
-                    b.focus_world = toWorld * (p.position - bary.position);   // the barycentre, from the Sun
-                    link.body->setEphemerisOffset(toWorld * (p.position - plutoCentreOffset(item, jdTdb)), b);
+                                                                     toWorld * bary.velocity / Astro::SECONDS_PER_DAY,
+                                                                     totalSolarSystemMu);
+                    b.focus_world = toWorld * (-sunBary.position);   // the barycentre, from the Sun
+                    link.body->setEphemerisOffset(toWorld * (helioPos - plutoCentreOffset(item, jdTdb)), b);
                 } else {
+                    Ephemeris::State p;
+                    if (item == Ephemeris::EarthMoonBarycentre) {
+                        p = ephemeris.earthForShadows(jdTdb);
+                    } else {
+                        const Ephemeris::State bary = ephemeris.evaluate(item, jdTdb);
+                        p = {bary.position - sunBary.position, bary.velocity - sunBary.velocity};
+                    }
                     const double mu = ephemeris.gravitationalParameter(0) + ephemeris.gravitationalParameter(link.deItem + 1);
                     link.body->setEphemerisOffset(toWorld * p.position,
                         Astro::osculatingBasis(toWorld * p.position, toWorld * p.velocity / Astro::SECONDS_PER_DAY, mu));

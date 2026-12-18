@@ -23,15 +23,16 @@ public:
     size_t vramBytes = 0;
     static inline int sizeLimit = 1 << 30;   // --max-texture, for a GPU whose driver never reports running out
     // Resident texture memory across all Texture instances (including sky ~171 MB,
-    // Sun ~11 MB and rings ~1.5 MB). 768 MB leaves ~585 MB for lazy body maps:
-    // enough for Earth (3 x 8K = 512 MB) + Moon (43 MB) together, while evicting
-    // older bodies in LRU order as the user tours the solar system.
+    // Sun ~11 MB and rings ~1.5 MB). 640 MB leaves ~456 MB for lazy body maps:
+    // enough for Earth (8K colour + 8K R8 clouds + 8K night = 385 MB) + Moon (43 MB)
+    // together, while evicting older bodies in LRU order across a full tour.
     static inline size_t totalVramBytes = 0;
-    static constexpr size_t vramBudget = size_t(768) * 1024 * 1024;
+    static constexpr size_t vramBudget = size_t(640) * 1024 * 1024;
 
     // srgb = false for data maps (Earth's cloud opacity), which must be filtered and
     // mipmapped as stored: averaged in linear light, a grey opacity map swells into halos.
-    explicit Texture(const std::string& path, bool srgb = true) {
+    // singleChannel = true uploads linear masks as GL_R8 (1 byte/texel instead of 4).
+    explicit Texture(const std::string& path, bool srgb = true, bool singleChannel = false) {
 
         sf::Image image;
         if (!image.loadFromFile(path)) {
@@ -100,10 +101,25 @@ public:
         static unsigned int halvings = 0;
         for (unsigned int i = 0; i < halvings && image.getSize().y > 64; ++i) image = halve(image);
         while (image.getSize().x > unsigned(maxSize) || image.getSize().y > unsigned(maxSize)) image = halve(image);
+        const bool uploadR8 = singleChannel && !srgb;
+        const GLint internalFormat = uploadR8 ? GL_R8 : (srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8);
+        const GLenum uploadFormat  = uploadR8 ? GL_RED : GL_RGBA;
+        const size_t bytesPerTexel = uploadR8 ? 1u : 4u;
+
+        if (uploadR8) glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         for (;;) {
             while (glGetError() != GL_NO_ERROR) { }
-            glTexImage2D(GL_TEXTURE_2D, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, image.getSize().x, image.getSize().y,
-                         0, GL_RGBA, GL_UNSIGNED_BYTE, image.getPixelsPtr());
+            if (uploadR8) {
+                const sf::Vector2u sz = image.getSize();
+                const std::uint8_t* rgba = image.getPixelsPtr();
+                std::vector<std::uint8_t> red(static_cast<size_t>(sz.x) * sz.y);
+                for (size_t i = 0; i < red.size(); ++i) red[i] = rgba[i * 4];
+                glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, sz.x, sz.y,
+                             0, uploadFormat, GL_UNSIGNED_BYTE, red.data());
+            } else {
+                glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, image.getSize().x, image.getSize().y,
+                             0, uploadFormat, GL_UNSIGNED_BYTE, image.getPixelsPtr());
+            }
             glGenerateMipmap(GL_TEXTURE_2D);
             const GLenum error = glGetError();
             if (error == GL_NO_ERROR || image.getSize().y <= 64) break;
@@ -113,9 +129,10 @@ public:
             image = halve(image);
             ++halvings;
         }
+        if (uploadR8) glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
-        // RGBA8 plus mipmap chain (~4/3x), tracked at the actual uploaded size.
-        vramBytes = static_cast<size_t>(image.getSize().x) * image.getSize().y * 4 * 4 / 3;
+        // Actual uploaded texel size plus mipmap chain (~4/3x).
+        vramBytes = static_cast<size_t>(image.getSize().x) * image.getSize().y * bytesPerTexel * 4 / 3;
         totalVramBytes += vramBytes;
 
         glBindTexture(GL_TEXTURE_2D, 0);

@@ -120,7 +120,8 @@ public:
         float penX = x;
         std::uint32_t previous = 0;
 
-        for (std::uint32_t codePoint : decodeUtf8(utf8)) {
+        for (std::size_t i = 0; i < utf8.size(); ) {
+            const std::uint32_t codePoint = nextCodePoint(utf8, i);
             const auto found = glyphs.find(codePoint);
             if (found == glyphs.end()) {
                 previous = codePoint;
@@ -148,7 +149,8 @@ public:
         float width = 0.0f;
         std::uint32_t previous = 0;
 
-        for (std::uint32_t codePoint : decodeUtf8(utf8)) {
+        for (std::size_t i = 0; i < utf8.size(); ) {
+            const std::uint32_t codePoint = nextCodePoint(utf8, i);
             const auto found = glyphs.find(codePoint);
             if (found == glyphs.end()) continue;
 
@@ -185,6 +187,7 @@ private:
     std::unordered_map<std::uint32_t, GlyphInfo> glyphs;
     std::vector<float> solidQuads;
     std::vector<float> textQuads;
+    std::size_t vboCapacityBytes = 0;
 
     // Printable ASCII plus the two typographic signs the HUD uses.
     static std::vector<std::uint32_t> characterSet() {
@@ -239,29 +242,22 @@ private:
         }
     }
 
-    static std::vector<std::uint32_t> decodeUtf8(const std::string& input) {
-        std::vector<std::uint32_t> out;
-        std::size_t i = 0;
+    static std::uint32_t nextCodePoint(const std::string& input, std::size_t& i) {
+        const unsigned char lead = static_cast<unsigned char>(input[i]);
+        std::uint32_t codePoint = lead;
+        std::size_t extra = 0;
 
-        while (i < input.size()) {
-            const unsigned char lead = static_cast<unsigned char>(input[i]);
-            std::uint32_t codePoint = lead;
-            std::size_t extra = 0;
+        if (lead >= 0xF0)      { codePoint = lead & 0x07u; extra = 3; }
+        else if (lead >= 0xE0) { codePoint = lead & 0x0Fu; extra = 2; }
+        else if (lead >= 0xC0) { codePoint = lead & 0x1Fu; extra = 1; }
 
-            if (lead >= 0xF0)      { codePoint = lead & 0x07u; extra = 3; }
-            else if (lead >= 0xE0) { codePoint = lead & 0x0Fu; extra = 2; }
-            else if (lead >= 0xC0) { codePoint = lead & 0x1Fu; extra = 1; }
+        if (i + extra >= input.size()) extra = 0;
 
-            if (i + extra >= input.size()) extra = 0;
-
-            for (std::size_t k = 1; k <= extra; ++k) {
-                codePoint = (codePoint << 6) | (static_cast<unsigned char>(input[i + k]) & 0x3Fu);
-            }
-
-            out.push_back(codePoint);
-            i += extra + 1;
+        for (std::size_t k = 1; k <= extra; ++k) {
+            codePoint = (codePoint << 6) | (static_cast<unsigned char>(input[i + k]) & 0x3Fu);
         }
-        return out;
+        i += extra + 1;
+        return codePoint;
     }
 
     static void pushQuad(std::vector<float>& into, float x, float y, float w, float h,
@@ -285,7 +281,13 @@ private:
         if (vertices.empty()) return;
 
         glUniform1i(locMode, mode);
-        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_STREAM_DRAW);
+        const std::size_t bytes = vertices.size() * sizeof(float);
+        if (bytes > vboCapacityBytes) {
+            vboCapacityBytes = bytes;
+            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vboCapacityBytes), vertices.data(), GL_STREAM_DRAW);
+        } else {
+            glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), vertices.data());
+        }
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / 8));
     }
 };

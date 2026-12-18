@@ -131,7 +131,7 @@ private:
 // under 1 km.
 class MoonTable {
 public:
-    explicit MoonTable(const std::string& path) {
+    explicit MoonTable(const std::string& filePath) : path(filePath) {
         std::ifstream in(path, std::ios::binary);
         if (!in) throw std::runtime_error("cannot open " + path);
         char magic[8];
@@ -141,27 +141,27 @@ public:
         in.read(reinterpret_cast<char*>(&segmentDays), 8);
         in.read(reinterpret_cast<char*>(&count), 4);
         in.read(reinterpret_cast<char*>(&order), 4);
-        const bool wide = std::memcmp(magic, "BODYCHEB", 8) == 0;
+        wide = std::memcmp(magic, "BODYCHEB", 8) == 0;
         if (!in || (!wide && std::memcmp(magic, "MOONCHEB", 8) != 0) || count <= 0 || order < 2 || segmentDays <= 0.0) {
             throw std::runtime_error(path + ": not a MOONCHEB/BODYCHEB table");
         }
-        coefficients.resize(static_cast<size_t>(count) * 3 * order);
-        if (wide) {
-            in.read(reinterpret_cast<char*>(coefficients.data()), coefficients.size() * sizeof(double));
-        } else {
-            std::vector<float> narrow(coefficients.size());
-            in.read(reinterpret_cast<char*>(narrow.data()), narrow.size() * sizeof(float));
-            std::copy(narrow.begin(), narrow.end(), coefficients.begin());
+        segmentCount = static_cast<size_t>(count);
+        const size_t elemBytes = wide ? sizeof(double) : sizeof(float);
+        const std::streamoff expectedBytes = headerBytes + static_cast<std::streamoff>(segmentCount * 3 * order * elemBytes);
+        in.seekg(0, std::ios::end);
+        if (!in || in.tellg() < expectedBytes) {
+            throw std::runtime_error(path + ": truncated");
         }
-        if (!in) throw std::runtime_error(path + ": truncated");
     }
 
     glm::dvec3 offset(double jdTdb) const {
-        const size_t count = coefficients.size() / (3 * order);
-        const double u = std::fmin(std::fmax((jdTdb - jdStart) / segmentDays, 0.0), static_cast<double>(count) - 1e-9);
-        const size_t segment = std::min(static_cast<size_t>(u), count - 1);
+        const double u = std::fmin(std::fmax((jdTdb - jdStart) / segmentDays, 0.0), static_cast<double>(segmentCount) - 1e-9);
+        const size_t segment = std::min(static_cast<size_t>(u), segmentCount - 1);
+        if (segment < cacheStart || segment >= cacheStart + cacheCount) {
+            loadWindow(segment);
+        }
         const double t = 2.0 * (u - segment) - 1.0;
-        const double* c = &coefficients[segment * 3 * order];
+        const double* c = &cache[(segment - cacheStart) * 3 * order];
         glm::dvec3 result(0.0);
         for (int axis = 0; axis < 3; ++axis, c += order) {
             double tPrev = 1.0, tCur = t, sum = c[0] + c[1] * t;
@@ -176,7 +176,40 @@ public:
     }
 
 private:
-    std::vector<double> coefficients;
+    static constexpr std::streamoff headerBytes = 32;
+    // 128 segments (~20-40 KB) cover +-340 days on Hyperion/Nereid and ~80 days on fast
+    // moons, keeping all 57 tables under ~1.5 MB RAM instead of loading 749 MB at startup.
+    static constexpr size_t windowSegments = 128;
+
+    void loadWindow(size_t targetSegment) const {
+        const size_t half = windowSegments / 2;
+        const size_t start = (targetSegment > half) ? (targetSegment - half) : 0;
+        const size_t count = std::min(windowSegments, segmentCount - start);
+        const size_t values = count * 3 * order;
+
+        std::ifstream in(path, std::ios::binary);
+        if (!in) throw std::runtime_error("cannot open " + path);
+        const size_t elemBytes = wide ? sizeof(double) : sizeof(float);
+        in.seekg(headerBytes + static_cast<std::streamoff>(start * 3 * order * elemBytes));
+        cache.resize(values);
+        if (wide) {
+            in.read(reinterpret_cast<char*>(cache.data()), static_cast<std::streamsize>(values * sizeof(double)));
+        } else {
+            std::vector<float> narrow(values);
+            in.read(reinterpret_cast<char*>(narrow.data()), static_cast<std::streamsize>(values * sizeof(float)));
+            std::copy(narrow.begin(), narrow.end(), cache.begin());
+        }
+        if (!in) throw std::runtime_error(path + ": truncated");
+        cacheStart = start;
+        cacheCount = count;
+    }
+
+    std::string path;
+    bool wide = false;
+    size_t segmentCount = 0;
     double jdStart = 0.0, segmentDays = 0.0;
     int32_t order = 0;
+    mutable std::vector<double> cache;
+    mutable size_t cacheStart = 0;
+    mutable size_t cacheCount = 0;
 };

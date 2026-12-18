@@ -306,7 +306,7 @@ void main() {
     // each caster leaves visible from this point, as angular discs on the sky.
     float shadowFactor = 1.0;
     vec3 umbraLight = vec3(0.0);
-    if (diff > 0.0) {
+    if (diff > 0.0 && shadowCasterCount > 0) {
         vec3 toSun = lightPos - vWorldPos;
         float sunAngle = asin(min(sunRadius / length(toSun), 1.0));
         for (int i = 0; i < shadowCasterCount; ++i) {
@@ -315,20 +315,29 @@ void main() {
             float radius = shadowCasterRadius[i];
             float soft = shadowCasterSoft[i];
             float casterDistance = length(toCaster);
-            float separation = 2.0 * asin(min(0.5 * length(normalize(toCaster) - normalize(toSun)), 1.0));
+            float separation = 2.0 * asin(min(0.5 * length(toCaster / casterDistance - lightDir), 1.0));
             // An airless caster is a hard disc; air dims the light over a band above the
             // radius, averaged here as four discs across it. On Earth the band's mean is
             // Danjon's 1/85 widening of the shadow.
-            float hidden = 0.0;
-            int layers = (soft > 0.0) ? 4 : 1;
-            for (int k = 0; k < layers; ++k) {
-                float r = radius * (1.0 + soft * (float(k) + 0.5) / float(layers));
-                hidden += discOverlap(sunAngle, asin(min(r / casterDistance, 1.0)), separation);
+            float maxCasterAngle = asin(min(radius * (1.0 + soft) / casterDistance, 1.0));
+            if (separation < sunAngle + maxCasterAngle) {
+                float hidden = 0.0;
+                int layers = (soft > 0.0) ? 4 : 1;
+                for (int k = 0; k < layers; ++k) {
+                    float r = radius * (1.0 + soft * (float(k) + 0.5) / float(layers));
+                    hidden += discOverlap(sunAngle, asin(min(r / casterDistance, 1.0)), separation);
+                }
+                hidden /= float(layers) * 3.14159265 * sunAngle * sunAngle;
+                shadowFactor *= 1.0 - hidden;
             }
-            hidden /= float(layers) * 3.14159265 * sunAngle * sunAngle;
-            float casterAngle = asin(min(radius * (1.0 + 0.5 * soft) / casterDistance, 1.0));
-            shadowFactor *= 1.0 - hidden;
-            if (casterHasAtmosphere > 0.5) umbraLight = umbraRefracted(separation, casterDistance, radius, sunAngle);
+            if (casterHasAtmosphere > 0.5) {
+                // Skip the 61-row refraction integral when the Sun lies outside the maximum
+                // possible limb deflection (exact bound: every row has arc == 0 beyond this).
+                float maxDeflection = max(UMBRA_LIMB[0].w, asin(min((radius + float(UMBRA_ROWS - 1)) / casterDistance, 1.0)));
+                if (separation <= sunAngle + maxDeflection) {
+                    umbraLight = umbraRefracted(separation, casterDistance, radius, sunAngle);
+                }
+            }
         }
     }
     // On the Moon in Earth's shadow, map the light (direct + bent in) as the eye does, on

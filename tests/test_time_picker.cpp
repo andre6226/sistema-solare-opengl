@@ -447,6 +447,40 @@ int main() {
     }
     std::cout << "[PASS] Lazy texture streaming & LRU eviction policy\n";
 
+    // Shadow-caster culling and MoonTable windowed cache across far-apart epochs.
+    {
+        const glm::vec3 sunPos(1.5e8f, 0.0f, 0.0f);
+        const float sunR = 696340.0f;
+        // Total lunar eclipse: Earth directly between Moon and Sun -> must NOT be culled.
+        assert(CelestialBody::casterCanShadow(glm::vec3(0.0f), 1737.0f,
+                                              glm::vec3(384400.0f, 0.0f, 0.0f), 6371.0f,
+                                              2.0f / 85.0f, true, sunPos, sunR));
+        // Moon at first quarter (Earth 90 deg off the Sun line) -> culled.
+        assert(!CelestialBody::casterCanShadow(glm::vec3(0.0f), 1737.0f,
+                                               glm::vec3(0.0f, 384400.0f, 0.0f), 6371.0f,
+                                               2.0f / 85.0f, true, sunPos, sunR));
+        // Caster behind the body relative to the Sun -> culled.
+        assert(!CelestialBody::casterCanShadow(glm::vec3(0.0f), 6371.0f,
+                                               glm::vec3(-384400.0f, 0.0f, 0.0f), 1737.0f,
+                                               0.0f, false, sunPos, sunR));
+        // Solar eclipse: Moon directly between Earth and Sun -> must NOT be culled.
+        assert(CelestialBody::casterCanShadow(glm::vec3(0.0f), 6371.0f,
+                                              glm::vec3(384400.0f, 1000.0f, 0.0f), 1737.0f,
+                                              0.0f, false, sunPos, sunR));
+
+        // MoonTable windowed cache: jumping across 300 years (1900 <-> 2026 <-> 2199)
+        // produces identical values on every reload and cache hit.
+        const MoonTable despina("resources/moons/Despina.bin");
+        const double jds[] = {2415021.0, 2461000.5, 2524500.0, 2461000.5, 2415021.0};
+        const glm::dvec3 first  = despina.offset(jds[0]);
+        const glm::dvec3 mid    = despina.offset(jds[1]);
+        const glm::dvec3 last   = despina.offset(jds[2]);
+        assert(despina.offset(jds[3]) == mid);
+        assert(despina.offset(jds[4]) == first);
+        assert(glm::length(mid) > 0.0 && glm::length(last) > 0.0);
+    }
+    std::cout << "[PASS] Shadow-caster culling & MoonTable windowed cache\n";
+
     std::cout << "\n>>> ALL TIME PICKER UNIT TESTS PASSED SUCCESSFULLY! <<<\n";
     return 0;
 }

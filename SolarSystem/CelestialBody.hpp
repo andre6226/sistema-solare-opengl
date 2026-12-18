@@ -30,17 +30,19 @@ private:
     struct LazyTexture {
         std::string path;
         bool srgb = true;
+        bool singleChannel = false;
         bool failed = false;
         std::unique_ptr<Texture> map;
 
-        LazyTexture(std::string p = {}, bool isSrgb = true) : path(std::move(p)), srgb(isSrgb) {}
+        LazyTexture(std::string p = {}, bool isSrgb = true, bool r8 = false)
+            : path(std::move(p)), srgb(isSrgb), singleChannel(r8) {}
 
         bool resident() const { return map != nullptr; }
 
         // Loads from disk once; a missing file is not retried every frame.
         bool ensure() {
             if (map || failed || path.empty()) return false;
-            auto loaded = std::make_unique<Texture>(path, srgb);
+            auto loaded = std::make_unique<Texture>(path, srgb, singleChannel);
             if (loaded->ID == 0) {
                 failed = true;
                 return false;
@@ -72,7 +74,7 @@ private:
     glm::dvec3 ephemerisOffset{0.0};   // from the parent, world axes, km
     bool hasPole = false;
     bool airless = false;            // shaded as regolith (Lommel-Seeliger), not Lambert
-    LazyTexture clouds{{}, false};   // Earth's cloud cover, drawn over its surface
+    LazyTexture clouds{{}, false, true};  // Earth's cloud opacity mask (GL_R8)
     LazyTexture night{{}, true};     // Earth's city lights, on the dark side
     glm::vec3 atmosphere{0.0f};      // limb haze colour x strength, 0 = no air
     float limbSoftness = 0.0f;       // air above the radius that dims sunlight, over the radius
@@ -259,7 +261,30 @@ public:
 
     bool isTransparent() const { return type == BodyType::Ring; }
 
-    void drawSelf(const UniformLocations& locs) const {
+    // Conservative geometric test: true if the caster's penumbra (plus Earth's
+    // atmospheric refraction cone when applicable) can intersect this body's sphere.
+    static bool casterCanShadow(const glm::vec3& bodyPos, float bodyRadius,
+                                const glm::vec3& casterPos, float casterRadius,
+                                float casterSoft, bool casterAtmosphere,
+                                const glm::vec3& sunPos, float sunRadius) {
+        const glm::vec3 toSun = sunPos - bodyPos;
+        const float sunDist = glm::length(toSun);
+        if (sunDist <= 0.0f) return false;
+        const glm::vec3 sunDir = toSun / sunDist;
+        const glm::vec3 toCaster = casterPos - bodyPos;
+        const float along = glm::dot(toCaster, sunDir);
+        const float effCasterR = casterRadius * (1.0f + casterSoft) + (casterAtmosphere ? 60.0f : 0.0f);
+        if (along < -(bodyRadius + effCasterR) || along > sunDist + effCasterR) return false;
+
+        const float perpSq = std::max(0.0f, glm::dot(toCaster, toCaster) - along * along);
+        const float sunAng = sunRadius / std::max(sunDist - bodyRadius, 1.0f);
+        const float coneAngle = sunAng + (casterAtmosphere ? 0.021f : 0.0f);
+        const float reach = (bodyRadius + effCasterR + (std::max(along, 0.0f) + bodyRadius) * coneAngle) * 1.05f;
+        return perpSq <= reach * reach;
+    }
+
+    void drawSelf(const UniformLocations& locs, const glm::vec3& sunPos = glm::vec3(0.0f),
+                  float sunRadius = 0.0f) const {
         glUniformMatrix4fv(locs.model, 1, GL_FALSE, &modelMatrix[0][0]);
         glUniformMatrix3fv(locs.normalMatrix, 1, GL_FALSE, &normalMatrix[0][0]);
         glUniform1i(locs.bodyType, static_cast<int>(type));
@@ -279,28 +304,27 @@ public:
         int casterCount = 0;
 
         if (type == BodyType::Planet && parent != nullptr) {
+            const auto addCaster = [&](const CelestialBody* c, bool hasAtmo) {
+                if (casterCount >= 8) return;
+                if (sunRadius > 0.0f &&
+                    !casterCanShadow(worldPosition, scale, c->getWorldPosition(), c->getScale(),
+                                     c->limbSoftness, hasAtmo, sunPos, sunRadius)) {
+                    return;
+                }
+                casterPos[casterCount] = c->getWorldPosition();
+                casterRadius[casterCount] = c->getScale();
+                casterSoft[casterCount] = c->limbSoftness;
+                casterCount++;
+            };
             if (parent->type == BodyType::Sun) {
                 for (const CelestialBody* sat : satellites) {
-                    if (sat->isNavigable() && casterCount < 8) {
-                        casterPos[casterCount] = sat->getWorldPosition();
-                        casterRadius[casterCount] = sat->getScale();
-                        casterSoft[casterCount] = sat->limbSoftness;
-                        casterCount++;
-                    }
+                    if (sat->isNavigable()) addCaster(sat, false);
                 }
             } else {
                 // The planet, then the other moons: mutual eclipses, a moon's shadow on its neighbour.
-                casterPos[0] = parent->getWorldPosition();
-                casterRadius[0] = parent->getScale();
-                casterSoft[0] = parent->limbSoftness;
-                casterCount = 1;
+                addCaster(parent, parent->name == "Earth");
                 for (const CelestialBody* sat : parent->satellites) {
-                    if (sat != this && sat->isNavigable() && casterCount < 8) {
-                        casterPos[casterCount] = sat->getWorldPosition();
-                        casterRadius[casterCount] = sat->getScale();
-                        casterSoft[casterCount] = sat->limbSoftness;
-                        casterCount++;
-                    }
+                    if (sat != this && sat->isNavigable()) addCaster(sat, false);
                 }
             }
         }
@@ -351,13 +375,26 @@ public:
         endFaceCulling();
     }
 
-    void drawOpaque(const UniformLocations& locs) const {
+    // Skips 3D sphere/mesh draws for distant sub-pixel bodies (well below the 0.0008 rad
+    // marker threshold, where the 2D beacon dot is already 100% opaque).
+    static constexpr float minDrawAngularRadius = 0.00015f;
+
+    void drawOpaque(const UniformLocations& locs, const glm::vec3& cameraPosition,
+                    const glm::vec3& sunPos, float sunRadius,
+                    const CelestialBody* focusedTarget) const {
         if (!isTransparent()) {
-            drawSelf(locs);
+            bool visible = (type == BodyType::Sun || type == BodyType::Sky || this == focusedTarget);
+            if (!visible) {
+                const float dist = glm::length(worldPosition - cameraPosition);
+                visible = (dist <= 0.0f) || (scale / dist >= minDrawAngularRadius);
+            }
+            if (visible) {
+                drawSelf(locs, sunPos, sunRadius);
+            }
         }
 
         for (const CelestialBody* satellite : satellites) {
-            satellite->drawOpaque(locs);
+            satellite->drawOpaque(locs, cameraPosition, sunPos, sunRadius, focusedTarget);
         }
     }
 
